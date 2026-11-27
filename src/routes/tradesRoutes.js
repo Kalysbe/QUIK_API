@@ -19,7 +19,8 @@ const router = express.Router();
  *       - ApiKeyAuth: []
  *     description: |
  *       Классы (ClassCode), закреплённые за депозитарием, чей API-ключ передан в X-API-Key.
- *       GET /api/trades возвращает сделки только по этим классам.
+ *       GET /api/trades возвращает сделки только по этим классам. Классы РЕПО в список не входят —
+ *       их сделки выдаёт GET /api/repo-trades.
  *     responses:
  *       200:
  *         description: Список классов
@@ -42,7 +43,7 @@ router.get("/classes", requireDepositoryOrAdmin, getAvailableClasses);
  *     description: |
  *       Возвращает сделки в формате 1 запись = 1 реальная сделка.
  *       В БД каждая сделка хранится двумя строками (Купля + Продажа); эндпоинт объединяет их в одну.
- *       Используется для аналитики цен по инструментам.
+ *       Используется для аналитики цен по инструментам. Сделки РЕПО не включаются.
  *     parameters:
  *       - in: query
  *         name: ClassCode
@@ -121,7 +122,7 @@ router.get("/aggregated", getAggregatedTrades);
  *     tags: [Trades]
  *     description: |
  *       Возвращает массив уникальных значений SecCode из таблицы Trades.
- *       Если колонка SecCode отсутствует, используется ClassCode.
+ *       Если колонка SecCode отсутствует, используется ClassCode. Бумаги только по сделкам, кроме РЕПО.
  *     responses:
  *       200:
  *         description: Успешный ответ
@@ -150,6 +151,9 @@ router.get("/sec-codes", getTradesSecCodes);
  *     description: |
  *       Возвращает сделки из таблицы Trades. Фильтрация через query-параметры. Пример GET /api/trades?FirmId=ABC&SecCode=GAZP
  *       Возвращаются только сделки по классам, закреплённым за вашим депозитарием.
+ *
+ *       **Сделки РЕПО не выдаются** (классы РЕПО, например QRREPOM_BND, и Kind со словом «РЕПО») —
+ *       используйте GET /api/repo-trades. Запрос с ClassCode класса РЕПО → 400 REPO_NOT_SUPPORTED.
  *     parameters:
  *       - in: query
  *         name: FirmId

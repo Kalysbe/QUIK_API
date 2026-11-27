@@ -2,13 +2,48 @@
 import pgPool from "../config/dbPostgres.js";
 import { filterRowsForAccess, findForeignValues } from "../services/depositoryAccess.js";
 import { availableValuesFor, sendForbidden } from "../services/availableValues.js";
+import { REPO_CLASSES } from "../config/repoTrades.js";
+
+/* =========================
+   Сделки РЕПО в /api/trades не выдаются — для них отдельный эндпоинт /api/repo-trades.
+   РЕПО = класс из REPO_CLASSES или Kind со словом «РЕПО» (на случай нового класса РЕПО, не внесённого в настройку).
+   ========================= */
+const REPO_CLASS_SET = new Set(REPO_CLASSES.map((c) => c.trim().toUpperCase()));
+const REPO_KIND_PATTERN = "%РЕПО%";
+
+function isRepoClass(value) {
+  return REPO_CLASS_SET.has(String(value).trim().toUpperCase());
+}
+
+/** SQL-условие «не РЕПО»; параметры добавляются в params. */
+function notRepoCondition(columnNames, classCol, params) {
+  const parts = [];
+  if (classCol) {
+    params.push(REPO_CLASSES);
+    parts.push(`NOT (UPPER(TRIM("${classCol}")) = ANY(SELECT UPPER(TRIM(x)) FROM unnest($${params.length}::text[]) x))`);
+  }
+  if (columnNames.has("Kind")) {
+    params.push(REPO_KIND_PATTERN);
+    parts.push(`COALESCE("Kind", '') NOT ILIKE $${params.length}`);
+  }
+  return parts.join(" AND ");
+}
+
+function sendRepoNotHere(res, classes) {
+  return res.status(400).json({
+    success: false,
+    message: `Сделки РЕПО (${classes.join(", ")}) в /api/trades не выдаются — используйте GET /api/repo-trades`,
+    error: "REPO_NOT_SUPPORTED",
+  });
+}
 
 /* =========================
    GET /api/trades/classes — классы, доступные депозитарию по его ключу
    ========================= */
 export async function getAvailableClasses(req, res, next) {
   try {
-    res.json({ success: true, data: await availableValuesFor(req.access, "trade_class") });
+    const classes = await availableValuesFor(req.access, "trade_class");
+    res.json({ success: true, data: classes.filter((c) => !isRepoClass(c)) });
   } catch (err) {
     next(err);
   }
@@ -84,6 +119,11 @@ export async function getAggregatedTrades(req, res, next) {
     let paramIndex = 1;
 
     const { ClassCode, SecCode, from, to, limit } = req.query;
+
+    if (ClassCode && isRepoClass(ClassCode)) return sendRepoNotHere(res, [String(ClassCode)]);
+    const notRepo = notRepoCondition(columnNames, classCode, params);
+    if (notRepo) conditions.push(notRepo);
+    paramIndex = params.length + 1;
 
     if (ClassCode) {
       params.push(ClassCode);
@@ -161,14 +201,16 @@ export async function getTradesSecCodes(req, res, next) {
       });
     }
 
+    const params = [];
+    const notRepo = notRepoCondition(columnNames, classCode, params);
     const query = `
       SELECT DISTINCT "${sourceCol}" AS "SecCode"
       FROM public."${tableName}"
-      WHERE "${sourceCol}" IS NOT NULL
+      WHERE "${sourceCol}" IS NOT NULL${notRepo ? ` AND ${notRepo}` : ""}
       ORDER BY "SecCode" ASC
     `;
 
-    const result = await pgPool.query(query);
+    const result = await pgPool.query(query, params);
     res.json(result.rows.map((row) => row.SecCode));
   } catch (err) {
     next(err);
@@ -207,6 +249,8 @@ export async function getTrades(req, res, next) {
     // Запрошен конкретный класс — если он чужой, говорим об этом явно, а не отдаём пустой список.
     if (classCol && filters[classCol] != null) {
       const requested = [].concat(filters[classCol]).map(String);
+      const repo = requested.filter(isRepoClass);
+      if (repo.length > 0) return sendRepoNotHere(res, repo);
       const foreign = findForeignValues(req.access, "trade_class", requested);
       if (foreign.length > 0) {
         return sendForbidden(res, req.access, "trade_class", foreign);
@@ -215,6 +259,9 @@ export async function getTrades(req, res, next) {
 
     const conditions = [];
     const params = [];
+
+    const notRepo = notRepoCondition(columnNames, classCol, params);
+    if (notRepo) conditions.push(notRepo);
 
     for (const [key, value] of Object.entries(filters)) {
       if (!columnNames.has(key)) continue;
