@@ -32,6 +32,7 @@ import crossratesRoutes from "./routes/crossratesRoutes.js";
 import currencyInfoRoutes from "./routes/currencyInfoRoutes.js";
 import tradesRoutes from "./routes/tradesRoutes.js";
 import usTradesRoutes from "./routes/usTradesRoutes.js";
+import repoTradesRoutes from "./routes/repoTradesRoutes.js";
 import ordersRoutes from "./routes/ordersRoutes.js";
 import paramsRoutes from "./routes/paramsRoutes.js";
 import logsRoutes from "./routes/logsRoutes.js";
@@ -226,6 +227,7 @@ app.use("/api/crossrates", crossratesRoutes);
 app.use("/api/currency-info", currencyInfoRoutes);
 app.use("/api/trades", tradesRoutes);
 app.use("/api/us-trades", usTradesRoutes);
+app.use("/api/repo-trades", repoTradesRoutes);
 app.use("/api/orders", ordersRoutes);
 app.use("/api/params", paramsRoutes);
 // Логи содержат тела запросов/ответов всех депозитариев — только для администратора

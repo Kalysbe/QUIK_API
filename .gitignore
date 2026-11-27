@@ -42,3 +42,6 @@ build/
 # Test
 *.test.js.snap
 
+
+# Резервные копии строк БД
+db-backups/

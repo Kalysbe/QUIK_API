@@ -61,6 +61,39 @@
   .warn { background: var(--warn-bg); color: var(--warn); padding: 8px 10px; border-radius: 6px; }
   .summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .hidden { display: none !important; }
+  /* ---------- РЕПО ---------- */
+  .badge.danger { color: var(--danger); }
+  .db-status { color: var(--danger); font-weight: 600; }
+  .side-state { font-size: 12px; margin-top: 3px; }
+  .badge.wait { color: var(--warn); background: var(--warn-bg); }
+  .badge.gray { color: var(--muted); }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .seg button { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+  .seg button b { margin-left: 6px; }
+  .seg button.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .seg button.alert:not(.active) b { color: var(--danger); }
+  .repo-table td { vertical-align: top; }
+  .repo-table tr.deal { cursor: pointer; }
+  .repo-table tr.deal:hover td { background: var(--code); }
+  .repo-table tr.deal.open td { background: var(--code); border-bottom-color: transparent; }
+  .repo-table tr.detail > td { background: var(--code); padding: 0 10px 14px; }
+  .repo-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .chev { color: var(--muted); display: inline-block; transition: transform .15s; }
+  tr.open .chev { transform: rotate(90deg); }
+  /* width:0 + min-width:100% — детали не растягивают основную таблицу, а занимают её ширину */
+  .detail-wrap { width: 0; min-width: 100%; }
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 12px; }
+  .detail-card { min-width: 0; overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .detail-card h3 { font-size: 13px; margin: 0 0 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .detail-card table th, .detail-card table td { padding: 4px 6px; font-size: 13px; }
+  .detail-card table th { text-transform: none; letter-spacing: 0; font-size: 12px; }
+  .detail-card table td:first-child { color: var(--muted); white-space: nowrap; }
+  .todo { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 4px; }
+  details.raw { margin-top: 10px; }
+  details.raw pre { max-height: 320px; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-size: 12px; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .filters label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
   @media (max-width: 640px) { header { padding: 12px 16px; } th, td { padding: 7px 6px; } }
 </style>
 </head>
@@ -86,6 +119,7 @@
       <button data-tab="depositories" class="active">Депозитарии</button>
       <button data-tab="rules">Правила доступа</button>
       <button data-tab="coverage">Покрытие</button>
+      <button data-tab="repo">РЕПО</button>
     </nav>
 
     <section data-panel="depositories">
@@ -145,6 +179,49 @@
       </div>
       <div class="grid3" id="coverageGrid"></div>
     </section>
+
+    <section data-panel="repo" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div>
+            <h2>Сделки РЕПО</h2>
+            <p class="hint" style="margin:0">Одна строка — одна сделка: обе части и обе стороны. Нажмите на строку, чтобы увидеть детали по сторонам.
+              Данные — из <code>GET /api/repo-trades</code>, статус для ЦД — <code>cd_status</code>.
+              <span class="db-status">Красным</span> — статус исполнения в БД как есть (<code>UsTrades.DealState</code>), по каждой стороне.</p>
+          </div>
+          <div class="row">
+            <span class="sub" id="repoUpdated"></span>
+            <button class="btn" id="refreshRepo">Обновить</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="seg" id="repoStatus" role="group" aria-label="Статус второй части"></div>
+        <div class="filters">
+          <input type="search" id="repoSearch" placeholder="№ сделки, бумага, фирма, счёт" style="flex:1 1 240px">
+          <select id="repoFirm" aria-label="Фирма"></select>
+          <label>Дата сделки с <input type="date" id="repoFrom"></label>
+          <label>по <input type="date" id="repoTo"></label>
+          <select id="repoSort" aria-label="Сортировка">
+            <option value="new">Сначала новые</option>
+            <option value="old">Сначала старые</option>
+            <option value="due">По плановой дате 2-й части</option>
+            <option value="sum">По сумме РЕПО</option>
+          </select>
+        </div>
+        <div class="table-wrap" style="margin-top:12px">
+          <table class="repo-table">
+            <thead><tr>
+              <th></th><th>Сделка</th><th>Стороны (по 1-й части)</th>
+              <th class="num">Сумма РЕПО</th><th class="num">Ставка · срок</th><th class="num">Сумма выкупа</th>
+              <th>1-я часть</th><th>2-я часть</th>
+            </tr></thead>
+            <tbody id="repoTable"></tbody>
+          </table>
+        </div>
+        <div class="sub" id="repoFooter" style="margin-top:8px"></div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -182,7 +259,7 @@
       else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
       else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? "" : v);
     }
-    for (const c of children.flat()) {
+    for (const c of children.flat(Infinity)) {
       if (c === null || c === undefined || c === false) continue;
       node.append(c instanceof Node ? c : document.createTextNode(String(c)));
     }
@@ -265,6 +342,7 @@
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
     document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
     if (b.dataset.tab === "coverage") guarded(loadCoverage);
+    if (b.dataset.tab === "repo" && !repo.loaded) guarded(loadRepo);
   }));
 
   async function reloadAll() {
@@ -586,6 +664,369 @@
           tbody)),
       ));
     }
+  }
+
+  /* ---------- РЕПО ---------- */
+  // Записи /api/repo-trades (одна запись = часть сделки по одной стороне, поля одинаковые у обеих частей)
+  // собираются в сделки по repo_trade_num. Статус сделки — по cd_status, который считает API.
+  const REPO_STATUSES = "part1_settled,pending,part2_settled,part2_cancelled";
+  const STATUS = {
+    all: { label: "Все" },
+    pending: { label: "В ожидании" },
+    overdue: { label: "Просрочены", alert: true },
+    settled: { label: "Выкуп исполнен" },
+    cancelled: { label: "Отменены" },
+    noPart2: { label: "2-я часть не сформирована" },
+  };
+  const CD_LABEL = {
+    PART1_SETTLED: "исполнена 1-я часть",
+    PENDING: "ожидание",
+    PART2_SETTLED: "исполнена 2-я часть",
+    PART2_CANCELLED: "отменена 2-я часть",
+  };
+  const SETTLED_BY = {
+    T0: "в дату сделки (T0)",
+    USTRADES: "подтверждена в UsTrades",
+    PART2_EXISTS: "по факту 2-й части",
+  };
+  const TODO = {
+    overdue: "PENDING, плановая дата прошла: выкуп не проведён. Расчёты по 2-й части не проводить, контролировать просрочку.",
+    pending: "PENDING: обязательство по 2-й части действует, расчётов нет.",
+    settled: "PART2_SETTLED: провести выкуп (2-ю часть).",
+    cancelled: "PART2_CANCELLED: снять обязательство по 2-й части без расчёта; 1-я часть остаётся в силе.",
+    noPart2: "PART1_SETTLED: 1-я часть исполнена — провести её. Строки 2-й части в UsTrades нет; если плановая дата выкупа прошла — проверить исполнение в QUIK.",
+  };
+
+  const repo = { loaded: false, deals: [], status: "all", open: new Set() };
+
+  async function loadRepo() {
+    // API отдаёт страницами (limit до 5000) — забираем все
+    const PAGE = 5000;
+    const data = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const res = await fetch("/api/repo-trades?status=" + REPO_STATUSES + "&limit=" + PAGE + "&offset=" + offset,
+        { headers: { "X-API-Key": adminKey, Accept: "application/json" } });
+      const page = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(page.message || "Ошибка " + res.status);
+        err.status = res.status;
+        throw err;
+      }
+      data.push(...page);
+      if (page.length < PAGE) break;
+    }
+    repo.deals = buildDeals(data.map(toRuDates));
+    repo.loaded = true;
+    $("#repoUpdated").textContent = "обновлено " + new Date().toLocaleTimeString("ru-RU");
+    fillFirmFilter();
+    renderRepo();
+  }
+  $("#refreshRepo").addEventListener("click", () => guarded(loadRepo));
+  ["#repoSearch", "#repoFirm", "#repoFrom", "#repoTo", "#repoSort"].forEach((s) =>
+    $(s).addEventListener(s === "#repoSearch" ? "input" : "change", renderRepo));
+
+  /** API отдаёт даты как YYYY-MM-DD[ HH:MM:SS]; в админке показываем DD-MM-YYYY[ HH:mm:ss] */
+  const REPO_DATE_FIELDS = ["deal_date", "deal_datetime", "planned_settle_date", "actual_settle_datetime"];
+  const isoToRu = (s) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}/.test(s)
+    ? s.slice(8, 10) + "-" + s.slice(5, 7) + "-" + s.slice(0, 4) + s.slice(10) : s);
+  const toRuDates = (r) => { const o = { ...r }; for (const k of REPO_DATE_FIELDS) o[k] = isoToRu(o[k]); return o; };
+
+  /** "DD-MM-YYYY[ HH:mm:ss]" → "YYYY-MM-DD[ HH:mm:ss]" для сравнения строк */
+  const sortableDate = (s) => (s ? s.slice(6, 10) + "-" + s.slice(3, 5) + "-" + s.slice(0, 2) + s.slice(10) : "");
+  const todayIso = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const daysBetween = (fromIso, toIso) => Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 86400000);
+
+  /** Число из БД (строка "890243.84000000") → "890 243,84" без потери точности */
+  function fmtNum(v, minFrac = 0) {
+    if (v == null || v === "") return "—";
+    const s = String(v);
+    const neg = s.startsWith("-");
+    let [int, frac = ""] = (neg ? s.slice(1) : s).split(".");
+    frac = frac.replace(/0+$/, "");
+    if (frac.length < minFrac) frac = frac.padEnd(minFrac, "0");
+    int = int.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return (neg ? "−" : "") + int + (frac ? "," + frac : "");
+  }
+  const money = (v) => fmtNum(v, 2);
+  const firmLabel = (id, name) => name ? name : id;
+
+  function buildDeals(records) {
+    const map = new Map();
+    for (const r of records) {
+      const key = r.repo_trade_num;
+      if (!map.has(key)) map.set(key, { num: key, p1: [], p2: [] });
+      map.get(key)[r.part === 1 ? "p1" : "p2"].push(r);
+    }
+    const today = todayIso();
+    return [...map.values()].map((d) => {
+      const base = d.p1.find((r) => r.operation === "Продажа") || d.p1[0] || d.p2[0];
+      const seller = d.p1.find((r) => r.operation === "Продажа");
+      const buyer = d.p1.find((r) => r.operation === "Купля");
+      const p2 = d.p2[0];
+      const states = [...new Set(d.p2.map((r) => r.source_deal_state))];
+      const planned = p2 ? p2.planned_settle_date : null;
+
+      // cd_status считает API по каждой стороне; сделка исполнена/отменена, только если так у обеих сторон
+      const allAre = (cd) => d.p2.length > 0 && d.p2.every((r) => r.cd_status === cd);
+      let status;
+      if (!p2) status = "noPart2";
+      else if (allAre("PART2_SETTLED")) status = "settled";
+      else if (allAre("PART2_CANCELLED")) status = "cancelled";
+      else if (d.p2.some((r) => r.is_overdue)) status = "overdue";
+      else status = "pending";
+
+      let divergence = null;
+      if (states.length > 1) {
+        divergence = states.includes("Отказ") && states.includes("Включена в отчет")
+          ? "одна сторона подала отказ, другая — исполнение; отчёты не сведутся, пока одна из сторон не снимет свой отчёт"
+          : "статусы сторон расходятся (" + states.join(" / ") + ")";
+      }
+
+      // стороны 2-й части в порядке сторон 1-й: сначала тот, кто продавал бумаги в 1-й части
+      const p2Ordered = [...d.p2].sort((a, b) => (a.operation === "Купля" ? -1 : 1) - (b.operation === "Купля" ? -1 : 1));
+
+      return {
+        ...d, base, seller, buyer, status, states, planned, p2Ordered, divergence,
+        isOpenObligation: status === "pending" || status === "overdue",
+        overdueDays: status === "overdue" && planned ? daysBetween(sortableDate(planned), today) : 0,
+        tradeKey: sortableDate(base.deal_datetime || base.deal_date),
+        search: [d.num, base.sec_code, base.class_code, ...d.p1.concat(d.p2).flatMap((r) =>
+          [r.leg_num, r.firm_id, r.firm_name, r.cp_firm_id, r.cp_firm_name, r.account, r.cp_account, r.client_code])]
+          .filter(Boolean).join(" ").toLowerCase(),
+        firms: new Set(d.p1.concat(d.p2).flatMap((r) => [r.firm_id, r.cp_firm_id]).filter(Boolean)),
+      };
+    });
+  }
+
+  function fillFirmFilter() {
+    const sel = $("#repoFirm");
+    const current = sel.value;
+    const names = new Map();
+    for (const d of repo.deals) for (const r of d.p1.concat(d.p2)) {
+      if (r.firm_id) names.set(r.firm_id, r.firm_name || names.get(r.firm_id) || r.firm_id);
+    }
+    sel.replaceChildren(el("option", { value: "" }, "Все фирмы"),
+      [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "ru")).map(([id, name]) =>
+        el("option", { value: id }, name === id ? id : name + " (" + id + ")")));
+    sel.value = names.has(current) ? current : "";
+  }
+
+  function filteredDeals(ignoreStatus) {
+    const q = $("#repoSearch").value.trim().toLowerCase();
+    const firm = $("#repoFirm").value;
+    const from = $("#repoFrom").value;
+    const to = $("#repoTo").value;
+    return repo.deals.filter((d) => {
+      if (!ignoreStatus && repo.status !== "all") {
+        if (repo.status === "pending" ? !d.isOpenObligation : d.status !== repo.status) return false;
+      }
+      if (q && !d.search.includes(q)) return false;
+      if (firm && !d.firms.has(firm)) return false;
+      const day = d.tradeKey.slice(0, 10);
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+      return true;
+    });
+  }
+
+  function sortDeals(list) {
+    const mode = $("#repoSort").value;
+    const byNum = (a, b) => (a.num.length - b.num.length) || (a.num < b.num ? -1 : a.num > b.num ? 1 : 0);
+    const cmp = {
+      new: (a, b) => (b.tradeKey.localeCompare(a.tradeKey)) || byNum(b, a),
+      old: (a, b) => (a.tradeKey.localeCompare(b.tradeKey)) || byNum(a, b),
+      due: (a, b) => (sortableDate(a.planned) || "9999").localeCompare(sortableDate(b.planned) || "9999") || byNum(a, b),
+      sum: (a, b) => Number(b.base.repo_value || 0) - Number(a.base.repo_value || 0) || byNum(a, b),
+    }[mode];
+    return list.sort(cmp);
+  }
+
+  function renderStatusSeg() {
+    const base = filteredDeals(true);
+    const count = (s) => s === "all" ? base.length
+      : s === "pending" ? base.filter((d) => d.isOpenObligation).length
+      : base.filter((d) => d.status === s).length;
+    $("#repoStatus").replaceChildren(...Object.entries(STATUS).map(([key, meta]) => {
+      const n = count(key);
+      if (key === "noPart2" && !n && repo.status !== key) return null;
+      return el("button", {
+        type: "button",
+        class: (repo.status === key ? "active " : "") + (meta.alert && n ? "alert" : ""),
+        onclick: () => { repo.status = key; renderRepo(); },
+      }, meta.label, el("b", {}, n));
+    }).filter(Boolean));
+  }
+
+  function part1Badge(d) {
+    if (!d.p1.length) return el("span", { class: "badge gray" }, "нет данных");
+    const r = d.p1[0];
+    return [el("span", { class: "badge ok" }, "исполнена"),
+      el("div", { class: "sub" }, SETTLED_BY[r.part1_settled_by] || r.part1_settled_by,
+        r.actual_settle_datetime ? " · " + r.actual_settle_datetime.replace(" 00:00:00", "") : "")];
+  }
+
+  /** Исходный статус из БД (UsTrades.DealState) — красным, как есть */
+  const dbState = (value) => el("span", { class: "db-status", title: "Статус в БД: UsTrades.DealState (source_deal_state)" }, value ?? "NULL");
+
+  /** Статус каждой стороны 2-й части: фирма (операция) — DealState из БД */
+  function part2Sides(d) {
+    return d.p2Ordered.map((r) => el("div", { class: "side-state" },
+      el("span", { class: "muted" }, firmLabel(r.firm_id, r.firm_name), " (", r.operation.toLowerCase(), "): "),
+      dbState(r.source_deal_state)));
+  }
+
+  function part2Badge(d, { withSides = true } = {}) {
+    const p2 = d.p2[0];
+    let head;
+    switch (d.status) {
+      case "noPart2":
+        return [el("span", { class: "badge gray" }, "не сформирована"),
+          el("div", { class: "sub" }, "в UsTrades ещё нет строки 2-й части")];
+      case "settled": {
+        const early = sortableDate(p2.actual_settle_datetime).slice(0, 10) < sortableDate(d.planned);
+        head = [el("span", { class: "badge ok" }, "исполнена"),
+          el("div", { class: "sub" }, "факт " + p2.actual_settle_datetime + (early ? " · досрочно" : ""))];
+        break;
+      }
+      case "cancelled":
+        head = el("span", { class: "badge gray" }, "отменена");
+        break;
+      case "overdue":
+        head = [el("span", { class: "badge danger" }, "в ожидании · просрочена " + d.overdueDays + " дн."),
+          el("div", { class: "sub" }, "план " + d.planned)];
+        break;
+      default:
+        head = [el("span", { class: "badge wait" }, "в ожидании"), el("div", { class: "sub" }, "план " + d.planned)];
+    }
+    return [
+      head,
+      withSides ? part2Sides(d) : null,
+      d.divergence ? el("div", { class: "sub", style: "color:var(--warn)" }, "⚠ " + d.divergence) : null,
+    ];
+  }
+
+  function renderRepo() {
+    renderStatusSeg();
+    const list = sortDeals(filteredDeals(false));
+    const tbody = $("#repoTable");
+    tbody.replaceChildren();
+    if (!list.length) {
+      tbody.append(el("tr", {}, el("td", { colspan: 8, class: "muted" }, repo.loaded ? "Сделок по фильтру нет" : "Загрузка…")));
+    }
+    for (const d of list) {
+      const b = d.base;
+      const isOpen = repo.open.has(d.num);
+      const row = el("tr", { class: "deal" + (isOpen ? " open" : ""), tabindex: 0, "aria-expanded": isOpen ? "true" : "false" },
+        el("td", {}, el("span", { class: "chev" }, "▸")),
+        el("td", {},
+          el("b", { class: "mono" }, d.num),
+          el("div", { class: "sub" }, b.deal_date || "", " · ", el("span", { class: "mono" }, b.sec_code || "—"),
+            b.settle_code ? " · " + b.settle_code : "")),
+        el("td", {},
+          el("div", {}, el("span", { class: "sub" }, "продаёт "), firmLabel(d.seller?.firm_id ?? b.firm_id, d.seller?.firm_name ?? b.firm_name)),
+          el("div", {}, el("span", { class: "sub" }, "покупает "), firmLabel(d.buyer?.firm_id ?? b.cp_firm_id, d.buyer?.firm_name ?? b.cp_firm_name)),
+          d.seller && d.buyer && d.seller.firm_id === d.buyer.firm_id ? el("div", { class: "sub" }, "внутри одной фирмы") : null),
+        el("td", { class: "num" }, money(b.repo_value), el("div", { class: "sub" }, fmtNum(b.qty) + " шт.")),
+        el("td", { class: "num" }, fmtNum(b.repo_rate) + "%", el("div", { class: "sub" }, b.repo_term + " дн.")),
+        el("td", { class: "num" }, money(b.repo2_value), el("div", { class: "sub" }, d.isOpenObligation && d.planned ? "план " + d.planned : "")),
+        el("td", {}, part1Badge(d)),
+        el("td", {}, part2Badge(d)),
+      );
+      const toggle = () => { isOpen ? repo.open.delete(d.num) : repo.open.add(d.num); renderRepo(); };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+      tbody.append(row);
+      if (isOpen) tbody.append(el("tr", { class: "detail" }, el("td", { colspan: 8 }, renderDealDetail(d))));
+    }
+    const total = filteredDeals(false).reduce((s, d) => s + Number(d.base.repo_value || 0), 0);
+    $("#repoFooter").textContent = "Сделок: " + list.length + " из " + repo.deals.length +
+      (list.length ? " · сумма РЕПО: " + money(total.toFixed(2)) : "");
+  }
+
+  /** Таблица «поле → значение» по сторонам (колонки — стороны) */
+  function sideTable(rows, fields) {
+    return el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}), rows.map((r) =>
+        el("th", {}, (r.operation === "Продажа" ? "Продаёт" : "Покупает") + " · " + firmLabel(r.firm_id, r.firm_name))))),
+      el("tbody", {}, fields.map(([label, get]) => el("tr", {}, el("td", {}, label),
+        rows.map((r) => { const v = get(r); return el("td", {}, v == null || v === "" ? el("span", { class: "muted" }, "—") : v); })))));
+  }
+
+  function renderDealDetail(d) {
+    const order = (list) => [...list].sort((a, b) => (a.operation === "Продажа" ? -1 : 1) - (b.operation === "Продажа" ? -1 : 1));
+    const p1 = order(d.p1);
+    const p2 = order(d.p2);
+    const mono = (value) => value != null && value !== "" ? el("span", { class: "mono" }, value) : null;
+    const pct = (value) => value == null ? null : fmtNum(value) + " %";
+    const nonZero = (value) => value && value !== "0" ? value : null;
+    // Заголовок строки: подпись + имя поля API
+    const f = (label, field) => [label, el("div", { class: "sub mono" }, field)];
+
+    // Поля одинаковые у обеих частей; значения по части — из API (условия сделки — из Trades).
+    // Функция, а не массив: подписи — DOM-узлы, у каждой таблицы должны быть свои.
+    const fields = () => [
+      [f("Статус для ЦД", "cd_status"), (r) => el("span", { class: "mono" }, r.cd_status)],
+      [f("Статус в БД", "source_deal_state"), (r) => r.part === 2 ? dbState(r.source_deal_state) : null],
+      [f("№ сделки / для исполнения", "leg_num"), (r) => mono(r.leg_num)],
+      [f("Фирма", "firm_id"), (r) => mono(r.firm_id)],
+      [f("Клиент", "client_code"), (r) => r.client_code],
+      [f("Счёт", "account"), (r) => mono(r.account)],
+      [f("Счёт контрагента", "cp_account"), (r) => mono(r.cp_account)],
+      [f("Количество", "qty"), (r) => fmtNum(r.qty) + " шт."],
+      [f("Цена, % от номинала", "price"), (r) => pct(r.price)],
+      [f("НКД", "accrued_int"), (r) => money(r.accrued_int)],
+      [f("Деньги по части", "cash_amount"), (r) => money(r.cash_amount)],
+      [f("Плановая дата", "planned_settle_date"), (r) => r.planned_settle_date],
+      [f("Исполнена", "actual_settle_datetime"), (r) => r.actual_settle_datetime],
+      [f("Просрочена", "is_overdue"), (r) => r.is_overdue ? el("span", { class: "badge danger" }, "да") : "нет"],
+      [f("Как исполнена 1-я часть", "part1_settled_by"), (r) => r.part1_settled_by ? SETTLED_BY[r.part1_settled_by] + " (" + r.part1_settled_by + ")" : null],
+      [f("Отчёт / отчёт контрагента", "report_num / cp_report_num"), (r) =>
+        nonZero(r.report_num) || nonZero(r.cp_report_num) ? (r.report_num + " / " + r.cp_report_num) : null],
+    ];
+    const b = d.base;
+
+    const cards = [];
+    if (p1.length) {
+      cards.push(el("div", { class: "detail-card" },
+        el("h3", {}, "1-я часть", el("span", { class: "badge ok" }, "исполнена"),
+          el("span", { class: "sub" }, SETTLED_BY[p1[0].part1_settled_by] || "")),
+        sideTable(p1, fields())));
+    }
+    if (p2.length) {
+      cards.push(el("div", { class: "detail-card" },
+        el("h3", {}, "2-я часть", part2Badge(d, { withSides: false })),
+        el("p", { class: "sub", style: "margin:0 0 6px" },
+          el("span", { class: "db-status" }, "Красным"), " — статус в БД как есть (UsTrades.DealState); ЦД работает по cd_status."),
+        sideTable(p2, fields())));
+    } else {
+      cards.push(el("div", { class: "detail-card" }, el("h3", {}, "2-я часть", el("span", { class: "badge gray" }, "не сформирована")),
+        el("p", { class: "muted", style: "margin:0" }, "Плановая дата выкупа: " +
+          (b.deal_date ? "через " + b.repo_term + " дн. после " + b.deal_date : "—"))));
+    }
+
+    // Условия сделки — общие для обеих частей (из Trades)
+    const terms = el("div", { class: "detail-card", style: "margin-top:12px" },
+      el("h3", {}, "Условия сделки", el("span", { class: "sub" }, "общие для обеих частей (Trades)")),
+      el("table", {}, el("tbody", {}, [
+        [f("Класс / бумага", "class_code / sec_code"), [b.class_code, " / ", mono(b.sec_code)]],
+        [f("Код расчётов / валюта", "settle_code / currency"), (b.settle_code || "—") + " / " + (b.currency || "—")],
+        [f("Дата и время сделки", "deal_date / deal_datetime"), b.deal_datetime || b.deal_date],
+        [f("Сумма РЕПО / сумма выкупа", "repo_value / repo2_value"), money(b.repo_value) + " / " + money(b.repo2_value)],
+        [f("Ставка / срок", "repo_rate / repo_term"), pct(b.repo_rate) + " / " + b.repo_term + " дн."],
+        [f("Дисконт нач. / мин. / макс.", "start/lower/upper_discount"),
+          [b.start_discount, b.lower_discount, b.upper_discount].map((v) => fmtNum(v)).join(" / ")],
+        [f("Блокировка бумаг", "block_securities"), String(b.block_securities ?? "—")],
+        [f("Количество (шт.)", "qty / qty_pcs"), fmtNum(b.qty) + (b.qty_pcs != null ? " / " + fmtNum(b.qty_pcs) : "")],
+      ].map(([label, value]) => el("tr", {}, el("td", {}, label), el("td", {}, value))))));
+
+    return el("div", { class: "detail-wrap" },
+      el("div", { class: "todo" }, el("b", {}, "Что делать ЦД: "), TODO[d.status],
+        d.divergence ? el("div", { class: "sub", style: "margin-top:4px;color:var(--warn)" },
+          "⚠ Статусы сторон расходятся: " + d.divergence + ".") : null),
+      el("div", { class: "detail-grid", style: "margin-top:10px" }, cards),
+      terms,
+      el("details", { class: "raw" }, el("summary", { class: "sub" }, "Исходные записи API (" + (d.p1.length + d.p2.length) + ")"),
+        el("pre", {}, JSON.stringify(d.p1.concat(d.p2), null, 2))));
   }
 
   const saved = storageGet();
