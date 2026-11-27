@@ -77,8 +77,9 @@ export function errorHandler(err, req, res, next) {
     error: err.name || 'InternalServerError'
   };
 
-  // В режиме разработки добавляем stack trace
-  if (process.env.NODE_ENV !== 'production') {
+  // Stack trace (пути к файлам сервера) клиенту не отдаём — он есть в логе.
+  // Только для локальной отладки и только по явному флагу EXPOSE_ERROR_STACK=true вне production.
+  if (process.env.EXPOSE_ERROR_STACK === 'true' && process.env.NODE_ENV !== 'production') {
     response.stack = err.stack;
   }
 

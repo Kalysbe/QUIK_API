@@ -1,16 +1,14 @@
+import { jest } from '@jest/globals';
 import { errorHandler, notFoundHandler } from '../errorHandler.js';
 import logger from '../../utils/logger.js';
-
-jest.mock('../../utils/logger.js', () => ({
-  error: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn()
-}));
 
 describe('Error Handler', () => {
   let req, res, next;
 
   beforeEach(() => {
+    // ESM: jest.mock модуля не работает — подменяем методы логгера
+    jest.spyOn(logger, 'error').mockImplementation(() => {});
+    jest.spyOn(logger, 'warn').mockImplementation(() => {});
     req = {
       method: 'GET',
       url: '/api/test',
@@ -47,20 +45,30 @@ describe('Error Handler', () => {
     expect(res.status).toHaveBeenCalledWith(404);
   });
 
-  test('should include stack trace in development', () => {
+  test.each(['production', 'development'])('does not expose stack trace by default (%s)', (env) => {
     const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'development';
-    
+    process.env.NODE_ENV = env;
+
     const error = new Error('Test error');
     errorHandler(error, req, res, next);
-    
-    expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stack: expect.any(String)
-      })
-    );
-    
+
+    expect(res.json.mock.calls.at(-1)[0]).not.toHaveProperty('stack');
+
     process.env.NODE_ENV = originalEnv;
+  });
+
+  test('includes stack trace only with EXPOSE_ERROR_STACK=true outside production', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    process.env.EXPOSE_ERROR_STACK = 'true';
+
+    const error = new Error('Test error');
+    errorHandler(error, req, res, next);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ stack: expect.any(String) }));
+
+    process.env.NODE_ENV = originalEnv;
+    delete process.env.EXPOSE_ERROR_STACK;
   });
 
   test('should handle ValidationError', () => {
