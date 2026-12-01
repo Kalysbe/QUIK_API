@@ -60,6 +60,7 @@ const router = express.Router();
  *       | deal_date, deal_datetime | дата и время сделки (Trades) | те же |
  *       | planned_settle_date | дата сделки | дата сделки + RepoTerm календарных дней |
  *       | actual_settle_datetime | T0 — Trades.TradeDateTime; USTRADES — UsTradeSettleDateTime строки первой части; PART2_EXISTS — null | UsTradeSettleDateTime, только при PART2_SETTLED |
+ *       | cancel_datetime | null | время отмены — только при PART2_CANCELLED, иначе null. Отмена срабатывает на встречном отчёте «Отказ от исполнения», поэтому берётся позднее NegReports.ReportDateTime из двух отчётов записи (ReportNum, CPReportNum). Если отчётов в NegReports нет — первая выгрузка UsTrades со статусом 'Отменена пользователем' (время 00:00:00) |
  *       | is_overdue | false | PENDING и planned_settle_date < сегодня (Asia/Bishkek) |
  *       | report_num, cp_report_num | null | UsTrades.ReportNum, CPReportNum |
  *       | source_deal_state | null | UsTrades.DealState |
@@ -99,7 +100,7 @@ const router = express.Router();
  *           YYYY-MM-DD или YYYY-MM-DD HH:MM:SS — записи, изменившиеся начиная с этого момента.
  *           Момент изменения: PART1_SETTLED — actual_settle_datetime (если неизвестно — время сделки);
  *           PENDING — deal_datetime; PART2_SETTLED — actual_settle_datetime;
- *           PART2_CANCELLED — первая выгрузка UsTrades (TradeDate), в которой строка стала 'Отменена пользователем'.
+ *           PART2_CANCELLED — cancel_datetime.
  *         schema: { type: string, example: "2026-11-27 00:00:00" }
  *       - in: query
  *         name: overdue
@@ -148,6 +149,7 @@ const router = express.Router();
  *                 deal_date: "2026-11-27"
  *                 planned_settle_date: "2026-11-30"
  *                 actual_settle_datetime: null
+ *                 cancel_datetime: null
  *                 is_overdue: false
  *                 operation: "Продажа"
  *                 firm_id: BAKAI2008

@@ -31,7 +31,7 @@ import {
 export const REPO_FIELDS = [
   "repo_trade_num", "part", "cd_status", "leg_num",
   "class_code", "sec_code", "settle_code", "currency",
-  "deal_date", "deal_datetime", "planned_settle_date", "actual_settle_datetime", "is_overdue",
+  "deal_date", "deal_datetime", "planned_settle_date", "actual_settle_datetime", "cancel_datetime", "is_overdue",
   "operation", "firm_id", "firm_name", "client_code", "account",
   "cp_firm_id", "cp_firm_name", "cp_account",
   "qty", "qty_pcs", "price", "accrued_int", "cash_amount",
@@ -52,6 +52,8 @@ const REQUIRED_COLUMNS = {
     "TradeNum", "TradeDate", "ClassCode", "Operation", "RepoTradeNum", "FirmId", "Type", "DealState",
     "UsTradeSettleDateTime", "ClientCode", "Account", "CPAccount", "ReportNum", "CPReportNum",
   ],
+  // время регистрации отчётов — момент отмены второй части (встречный отчёт «Отказ от исполнения»)
+  NegReports: ["ClassCode", "ReportNum", "ReportDateTime"],
 };
 
 // Формат дат ответа: YYYY-MM-DD и YYYY-MM-DD HH:MM:SS.
@@ -228,6 +230,7 @@ function buildPart1Query(f) {
     leg_num: `t."TradeNum"`,
     planned_settle_date: date(`t."TradeDate"`),
     actual_settle_datetime: ts(actual),
+    cancel_datetime: `NULL::text`,
     is_overdue: `false`,
     operation: `t."Operation"`,
     firm_id: `t."FirmId"`,
@@ -301,15 +304,13 @@ function buildPart2Query(f, cdStatuses) {
   };
 
   const isOverdue = `(stx.cd_status = ${st.PENDING} AND pl.planned < ${today})`;
+  // момент отмены второй части: позднее время регистрации двух отчётов (отмена срабатывает на встречном);
+  // если отчётов в NegReports нет — первая выгрузка UsTrades со статусом 'Отменена пользователем' (00:00:00)
+  const cancelAt = `COALESCE(nr.report_time, cf.first_cancelled_export)`;
   const changedAt = `CASE stx.cd_status
         WHEN ${st.PENDING} THEN t."TradeDateTime"
         WHEN ${st.PART2_SETTLED} THEN u."UsTradeSettleDateTime"
-        WHEN ${st.PART2_CANCELLED} THEN (
-          -- первая выгрузка, в которой строка стала 'Отменена пользователем'
-          SELECT MIN(h."TradeDate") FROM public."UsTrades" h
-           WHERE h."TradeNum" = u."TradeNum" AND h."ClassCode" = u."ClassCode"
-             AND h."FirmId" = u."FirmId" AND h."Operation" = u."Operation"
-             AND h."DealState" = ${cancelled})
+        WHEN ${st.PART2_CANCELLED} THEN ${cancelAt}
       END`;
   const where = [
     `u."Type" = ${type2}`,
@@ -333,6 +334,7 @@ function buildPart2Query(f, cdStatuses) {
     // после исполнения там фактическое время.
     planned_settle_date: date(`pl.planned`),
     actual_settle_datetime: `CASE WHEN stx.cd_status = ${st.PART2_SETTLED} THEN ${ts(`u."UsTradeSettleDateTime"`)} END`,
+    cancel_datetime: `CASE WHEN stx.cd_status = ${st.PART2_CANCELLED} THEN ${ts(cancelAt)} END`,
     is_overdue: isOverdue,
     operation: `u."Operation"`,
     firm_id: `u."FirmId"`,
@@ -349,6 +351,7 @@ function buildPart2Query(f, cdStatuses) {
   });
   const internal = {
     _unknown_state: `NOT COALESCE(u."DealState" = ANY(${pending}::text[]) OR u."DealState" IN (${settled}, ${cancelled}), false)`,
+    _cancel_fallback: `(stx.cd_status = ${st.PART2_CANCELLED} AND nr.report_time IS NULL)`,
   };
 
   const sql = `
@@ -370,6 +373,21 @@ function buildPart2Query(f, cdStatuses) {
           ELSE ${st.PENDING}  -- 'Не исполнена', 'Включена в отчет', 'Отказ' (и неизвестные — с предупреждением)
         END AS cd_status
       ) stx
+      -- только для отменённых: время регистрации отчётов сторон (ReportNum = 0 — отчёта нет, не связываем;
+      -- повторы отчёта в истории NegReports не мешают — берётся MAX)
+      LEFT JOIN LATERAL (
+        SELECT MAX(r."ReportDateTime") AS report_time
+          FROM public."NegReports" r
+         WHERE r."ClassCode" = u."ClassCode"
+           AND r."ReportNum" IN (NULLIF(u."ReportNum", 0), NULLIF(u."CPReportNum", 0))
+      ) nr ON stx.cd_status = ${st.PART2_CANCELLED}
+      LEFT JOIN LATERAL (
+        SELECT MIN(h."TradeDate") AS first_cancelled_export
+          FROM public."UsTrades" h
+         WHERE h."TradeNum" = u."TradeNum" AND h."ClassCode" = u."ClassCode"
+           AND h."FirmId" = u."FirmId" AND h."Operation" = u."Operation"
+           AND h."DealState" = ${cancelled}
+      ) cf ON stx.cd_status = ${st.PART2_CANCELLED}
      WHERE ${where.join("\n       AND ")}`;
   return { sql, params: p.values };
 }
@@ -443,15 +461,22 @@ export async function fetchRepoTradesPage(f, db = pgPool) {
   ]);
 
   const unknown = [];
+  const cancelFallback = [];
   for (const row of part2) {
-    if (row._unknown_state) {
-      unknown.push({ repo_trade_num: row.repo_trade_num, leg_num: row.leg_num, firm_id: row.firm_id,
-        operation: row.operation, source_deal_state: row.source_deal_state });
-    }
+    const ref = { repo_trade_num: row.repo_trade_num, leg_num: row.leg_num, firm_id: row.firm_id,
+      operation: row.operation, source_deal_state: row.source_deal_state };
+    if (row._unknown_state) unknown.push(ref);
+    if (row._cancel_fallback) cancelFallback.push({ ...ref, cancel_datetime: row.cancel_datetime });
     delete row._unknown_state;
+    delete row._cancel_fallback;
   }
   if (unknown.length) {
     logger.warn("repo-trades: неизвестный DealState второй части — выдан как PENDING", { records: unknown });
+  }
+  if (cancelFallback.length) {
+    logger.warn("repo-trades: отчёты отмены не найдены в NegReports — cancel_datetime по первой выгрузке UsTrades", {
+      records: cancelFallback,
+    });
   }
   logSideDivergence(part2);
 

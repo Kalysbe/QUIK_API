@@ -726,7 +726,7 @@
     $(s).addEventListener(s === "#repoSearch" ? "input" : "change", renderRepo));
 
   /** API отдаёт даты как YYYY-MM-DD[ HH:MM:SS]; в админке показываем DD-MM-YYYY[ HH:mm:ss] */
-  const REPO_DATE_FIELDS = ["deal_date", "deal_datetime", "planned_settle_date", "actual_settle_datetime"];
+  const REPO_DATE_FIELDS = ["deal_date", "deal_datetime", "planned_settle_date", "actual_settle_datetime", "cancel_datetime"];
   const isoToRu = (s) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}/.test(s)
     ? s.slice(8, 10) + "-" + s.slice(5, 7) + "-" + s.slice(0, 4) + s.slice(10) : s);
   const toRuDates = (r) => { const o = { ...r }; for (const k of REPO_DATE_FIELDS) o[k] = isoToRu(o[k]); return o; };
@@ -889,7 +889,8 @@
         break;
       }
       case "cancelled":
-        head = el("span", { class: "badge gray" }, "отменена");
+        head = [el("span", { class: "badge gray" }, "отменена"),
+          p2 && p2.cancel_datetime ? el("div", { class: "sub" }, "отмена " + p2.cancel_datetime) : null];
         break;
       case "overdue":
         head = [el("span", { class: "badge danger" }, "в ожидании · просрочена " + d.overdueDays + " дн."),
@@ -978,6 +979,7 @@
       [f("Деньги по части", "cash_amount"), (r) => money(r.cash_amount)],
       [f("Плановая дата", "planned_settle_date"), (r) => r.planned_settle_date],
       [f("Исполнена", "actual_settle_datetime"), (r) => r.actual_settle_datetime],
+      [f("Отменена", "cancel_datetime"), (r) => r.cancel_datetime],
       [f("Просрочена", "is_overdue"), (r) => r.is_overdue ? el("span", { class: "badge danger" }, "да") : "нет"],
       [f("Как исполнена 1-я часть", "part1_settled_by"), (r) => r.part1_settled_by ? SETTLED_BY[r.part1_settled_by] + " (" + r.part1_settled_by + ")" : null],
       [f("Отчёт / отчёт контрагента", "report_num / cp_report_num"), (r) =>
